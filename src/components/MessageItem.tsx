@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { Download, Copy, Check, Maximize2, FileText, FileArchive, FileCode, File, Music, Video } from 'lucide-react';
+import { useState, useRef, useEffect } from 'react';
+import { Download, Copy, Check, Maximize2, FileText, FileArchive, FileCode, File, Music, Video, ChevronDown, ChevronUp } from 'lucide-react';
 import { ChatMessage, PeerProfile } from '../types/chat';
 import { formatBytes, formatTime, copyImageToClipboard } from '../utils/identity';
 
@@ -11,7 +11,22 @@ interface MessageItemProps {
 
 export function MessageItem({ message, myProfile, onOpenLightbox }: MessageItemProps) {
   const [copiedImage, setCopiedImage] = useState(false);
+  const [copiedWholeMessage, setCopiedWholeMessage] = useState(false);
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [isClamped, setIsClamped] = useState(
+    Boolean(message.text && message.text.split('\n').length > 7)
+  );
+  const textRef = useRef<HTMLParagraphElement>(null);
   const isSelf = message.senderId === myProfile.peerId;
+
+  useEffect(() => {
+    if (textRef.current && message.text) {
+      const newlineCount = message.text.split('\n').length;
+      if (newlineCount > 7 || textRef.current.scrollHeight > textRef.current.clientHeight + 2) {
+        setIsClamped(true);
+      }
+    }
+  }, [message.text]);
 
   // System notification
   if (message.type === 'system') {
@@ -23,6 +38,37 @@ export function MessageItem({ message, myProfile, onOpenLightbox }: MessageItemP
       </div>
     );
   }
+
+  const handleCopyWholeMessage = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+
+    // If message is purely an image with no text, copy the image to clipboard
+    if (message.type === 'image' && message.attachment && !message.text) {
+      const success = await copyImageToClipboard(message.attachment.dataUrl);
+      if (success) {
+        setCopiedWholeMessage(true);
+        setTimeout(() => setCopiedWholeMessage(false), 2000);
+        return;
+      }
+    }
+
+    // Build complete text representation
+    let textToCopy = message.text || '';
+    if (message.attachment) {
+      const attachInfo = `[${message.type === 'image' ? 'Image' : 'File'}: ${message.attachment.name} (${formatBytes(message.attachment.size)})]`;
+      textToCopy = textToCopy ? `${textToCopy}\n${attachInfo}` : attachInfo;
+    }
+
+    if (!textToCopy) return;
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedWholeMessage(true);
+      setTimeout(() => setCopiedWholeMessage(false), 2000);
+    } catch (err) {
+      console.warn('Failed to copy whole message:', err);
+    }
+  };
 
   const handleCopyImage = async (e: React.MouseEvent, dataUrl: string) => {
     e.stopPropagation();
@@ -88,12 +134,31 @@ export function MessageItem({ message, myProfile, onOpenLightbox }: MessageItemP
 
       {/* Message bubble container */}
       <div className={`flex flex-col max-w-[85%] sm:max-w-[70%] ${isSelf ? 'items-end' : 'items-start'}`}>
-        {/* Sender Name & Timestamp */}
+        {/* Sender Name, Timestamp & Copy Button */}
         <div className={`flex items-center gap-2 mb-1 text-xs text-slate-400 ${isSelf ? 'flex-row-reverse' : ''}`}>
           <span className="font-semibold text-slate-300">
             {isSelf ? 'You' : message.senderName}
           </span>
           <span className="text-[10px] text-slate-500">{formatTime(message.timestamp)}</span>
+
+          {/* Copy whole message button */}
+          <button
+            onClick={handleCopyWholeMessage}
+            className="flex items-center gap-1 opacity-70 sm:opacity-0 sm:group-hover:opacity-100 hover:opacity-100 transition-all px-1.5 py-0.5 rounded text-[11px] text-slate-400 hover:text-white hover:bg-slate-800/80 active:scale-95"
+            title="Copy entire message"
+          >
+            {copiedWholeMessage ? (
+              <>
+                <Check className="w-3 h-3 text-emerald-400" />
+                <span className="text-[10px] text-emerald-400 font-medium">Copied!</span>
+              </>
+            ) : (
+              <>
+                <Copy className="w-3 h-3" />
+                <span className="text-[10px] hidden sm:inline">Copy</span>
+              </>
+            )}
+          </button>
         </div>
 
         {/* Bubble */}
@@ -190,9 +255,39 @@ export function MessageItem({ message, myProfile, onOpenLightbox }: MessageItemP
 
           {/* Text content */}
           {message.text && (
-            <p className="text-sm leading-relaxed whitespace-pre-wrap break-words selection:bg-white/20">
-              {message.text}
-            </p>
+            <div className="flex flex-col">
+              <p
+                ref={textRef}
+                style={
+                  !isExpanded
+                    ? {
+                        display: '-webkit-box',
+                        WebkitLineClamp: 7,
+                        WebkitBoxOrient: 'vertical',
+                        overflow: 'hidden',
+                      }
+                    : undefined
+                }
+                className="text-sm leading-relaxed whitespace-pre-wrap break-words selection:bg-white/20"
+              >
+                {message.text}
+              </p>
+
+              {isClamped && (
+                <button
+                  type="button"
+                  onClick={() => setIsExpanded(!isExpanded)}
+                  className={`mt-2 flex items-center gap-1 text-xs font-medium self-start transition py-0.5 px-1.5 rounded ${
+                    isSelf
+                      ? 'text-brand-100 hover:text-white hover:bg-brand-500/30'
+                      : 'text-brand-400 hover:text-brand-300 hover:bg-slate-700/50'
+                  }`}
+                >
+                  <span>{isExpanded ? 'Show less' : 'Show more'}</span>
+                  {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                </button>
+              )}
+            </div>
           )}
         </div>
       </div>
