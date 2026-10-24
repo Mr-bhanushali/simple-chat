@@ -11,7 +11,7 @@ Every message, image, and file lives **exclusively in browser memory** during th
 - 🔒 **Zero Storage Anywhere**: No database, no backend server logs, no `localStorage` message history. Completely ephemeral.
 - 📡 **Serverless Peer-to-Peer Broadcast**: Client 1 sends data and all connected peers in the room receive it in real-time.
 - ⚡ **Dual P2P Sync Engine**:
-  - **Cross-Device WebRTC**: Direct encrypted peer-to-peer data channels coordinated via free, open-source Nostr relays (zero API keys, zero backend setup).
+  - **Cross-Device WebRTC**: Direct encrypted peer-to-peer data channels coordinated via enterprise-trusted MQTT brokers (HiveMQ, EMQX, Mosquitto) that work across corporate firewalls and VPNs (zero API keys, zero backend setup).
   - **Cross-Tab BroadcastChannel**: Instantaneous 0ms transmission between tabs and windows on the same machine.
   - **Message Deduplication**: Intelligent LRU deduplication ensures messages received from either channel are rendered only once.
 - 📋 **Clipboard Image Paste**: Press `Ctrl+V` (or `Cmd+V`) anywhere to paste an image directly from your clipboard, preview it, and send it.
@@ -29,7 +29,7 @@ Every message, image, and file lives **exclusively in browser memory** during th
 
 - **Framework**: [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [TypeScript](https://www.typescriptlang.org/)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Networking**: Encrypted WebRTC DataChannels via `@trystero-p2p/nostr` + Native `BroadcastChannel`
+- **Networking**: Encrypted WebRTC DataChannels via `@trystero-p2p/mqtt` + Native `BroadcastChannel`
 - **Icons**: [Lucide React](https://lucide.dev/)
 
 ---

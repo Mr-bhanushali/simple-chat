@@ -1,5 +1,5 @@
-import { joinRoom, selfId } from '@trystero-p2p/nostr';
-import type { Room, MessageAction } from '@trystero-p2p/nostr';
+import { joinRoom, selfId } from '@trystero-p2p/mqtt';
+import type { Room, MessageAction } from '@trystero-p2p/mqtt';
 import { ChatMessage, PeerProfile } from '../types/chat';
 
 export interface P2PEvents {
@@ -12,6 +12,13 @@ export interface P2PEvents {
 }
 
 const APP_ID = 'simple-ephemeral-chat-v1';
+
+// Enterprise-grade MQTT brokers (HiveMQ, EMQX, Mosquitto) that bypass corporate firewall blocks
+const RELIABLE_BROKERS = [
+  'wss://broker.hivemq.com:8884/mqtt',
+  'wss://broker.emqx.io:8084/mqtt',
+  'wss://test.mosquitto.org:8081/mqtt',
+];
 
 export class P2PNetwork {
   private roomId: string;
@@ -58,9 +65,18 @@ export class P2PNetwork {
       console.warn('BroadcastChannel not available:', e);
     }
 
-    // Setup WebRTC Mesh via Nostr relays for cross-device P2P
+    // Setup WebRTC Mesh via Enterprise MQTT brokers for cross-device P2P
     try {
-      this.room = joinRoom({ appId: APP_ID }, this.roomId);
+      this.room = joinRoom(
+        {
+          appId: APP_ID,
+          relayConfig: {
+            urls: RELIABLE_BROKERS,
+            warnOnRelayFailure: false,
+          },
+        },
+        this.roomId
+      );
 
       this.chatAction = this.room.makeAction<string>('chat', {
         onMessage: (rawString) => {
