@@ -1,5 +1,5 @@
-import { joinRoom, selfId } from '@trystero-p2p/mqtt';
-import type { Room, MessageAction } from '@trystero-p2p/mqtt';
+import { joinRoom, selfId } from '@trystero-p2p/nostr';
+import type { Room, MessageAction } from '@trystero-p2p/nostr';
 import { ChatMessage, PeerProfile } from '../types/chat';
 
 export interface P2PEvents {
@@ -13,11 +13,14 @@ export interface P2PEvents {
 
 const APP_ID = 'simple-ephemeral-chat-v1';
 
-// Enterprise-grade MQTT brokers (HiveMQ, EMQX, Mosquitto) that bypass corporate firewall blocks
-const RELIABLE_BROKERS = [
-  'wss://broker.hivemq.com:8884/mqtt',
-  'wss://broker.emqx.io:8084/mqtt',
-  'wss://test.mosquitto.org:8081/mqtt',
+// Clean, high-reputation signaling relays running strictly on standard HTTPS/WSS Port 443
+// Eliminates non-standard ports (8884, 8084) and stale/blocked community relays
+const RELIABLE_443_RELAYS = [
+  'wss://nos.lol',
+  'wss://relay.primal.net',
+  'wss://nostr.mom',
+  'wss://relay.snort.social',
+  'wss://purplerelay.com',
 ];
 
 export class P2PNetwork {
@@ -65,13 +68,13 @@ export class P2PNetwork {
       console.warn('BroadcastChannel not available:', e);
     }
 
-    // Setup WebRTC Mesh via Enterprise MQTT brokers for cross-device P2P
+    // Setup WebRTC Mesh using vetted Port 443 relays that work through corporate firewalls
     try {
       this.room = joinRoom(
         {
           appId: APP_ID,
           relayConfig: {
-            urls: RELIABLE_BROKERS,
+            urls: RELIABLE_443_RELAYS,
             warnOnRelayFailure: false,
           },
         },
