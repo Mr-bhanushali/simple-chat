@@ -188,8 +188,19 @@ export function useChat() {
       });
     }, 500);
 
+    // Periodic heartbeat so peers stay discovered across corporate networks
+    const heartbeat = setInterval(() => {
+      if (p2pRef.current) {
+        p2pRef.current.broadcastPresence({
+          ...myProfileRef.current,
+          peerId: p2pRef.current.getSelfPeerId(),
+        });
+      }
+    }, 12000);
+
     return () => {
       clearTimeout(timer);
+      clearInterval(heartbeat);
       network.destroy();
       p2pRef.current = null;
     };

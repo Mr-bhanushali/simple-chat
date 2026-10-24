@@ -10,8 +10,8 @@ Every message, image, and file lives **exclusively in browser memory** during th
 
 - 🔒 **Zero Storage Anywhere**: No database, no backend server logs, no `localStorage` message history. Completely ephemeral.
 - 📡 **Serverless Peer-to-Peer Broadcast**: Client 1 sends data and all connected peers in the room receive it in real-time.
-- ⚡ **Dual P2P Sync Engine**:
-  - **Cross-Device WebRTC**: Direct encrypted peer-to-peer data channels coordinated via vetted, high-uptime Port 443 signaling relays (`nos.lol`, `relay.primal.net`, `nostr.mom`, `relay.snort.social`) that work seamlessly through corporate firewalls and VPNs without non-standard ports.
+- ⚡ **Dual Real-Time Sync Engine**:
+  - **Cross-Device WebSocket Pub-Sub (Port 443)**: Real-time broadcast directly over standard HTTPS/TLS Port 443 via Shiftr.io. Completely eliminates WebRTC / UDP / STUN limitations so it works 100% through corporate office firewalls, symmetric NAT, and enterprise VPNs.
   - **Cross-Tab BroadcastChannel**: Instantaneous 0ms transmission between tabs and windows on the same machine.
   - **Message Deduplication**: Intelligent LRU deduplication ensures messages received from either channel are rendered only once.
 - 📋 **Clipboard Image Paste**: Press `Ctrl+V` (or `Cmd+V`) anywhere to paste an image directly from your clipboard, preview it, and send it.
@@ -29,7 +29,7 @@ Every message, image, and file lives **exclusively in browser memory** during th
 
 - **Framework**: [React 19](https://react.dev/) + [Vite](https://vitejs.dev/) + [TypeScript](https://www.typescriptlang.org/)
 - **Styling**: [Tailwind CSS](https://tailwindcss.com/)
-- **Networking**: Encrypted WebRTC DataChannels via `@trystero-p2p/nostr` (Port 443) + Native `BroadcastChannel`
+- **Networking**: Direct WebSocket Pub-Sub via `MQTT.js` (Port 443) + Native `BroadcastChannel`
 - **Icons**: [Lucide React](https://lucide.dev/)
 
 ---

@@ -1,6 +1,6 @@
-import { joinRoom, selfId } from '@trystero-p2p/nostr';
-import type { Room, MessageAction } from '@trystero-p2p/nostr';
+import mqtt, { MqttClient } from 'mqtt';
 import { ChatMessage, PeerProfile } from '../types/chat';
+import { generateId } from '../utils/identity';
 
 export interface P2PEvents {
   onMessage: (message: ChatMessage) => void;
@@ -11,43 +11,35 @@ export interface P2PEvents {
   onStatusChange: (status: 'connecting' | 'connected' | 'disconnected') => void;
 }
 
-const APP_ID = 'simple-ephemeral-chat-v1';
-
-// Clean, high-reputation signaling relays running strictly on standard HTTPS/WSS Port 443
-// Eliminates non-standard ports (8884, 8084) and stale/blocked community relays
-const RELIABLE_443_RELAYS = [
-  'wss://nos.lol',
-  'wss://relay.primal.net',
-  'wss://nostr.mom',
-  'wss://relay.snort.social',
-  'wss://purplerelay.com',
-];
+// Enterprise-friendly Port 443 WebSocket MQTT broker
+const MQTT_BROKER_URL = 'wss://public:public@public.cloud.shiftr.io';
 
 export class P2PNetwork {
   private roomId: string;
-  private room: Room | null = null;
+  private client: MqttClient | null = null;
   private broadcastChannel: BroadcastChannel | null = null;
   private events: P2PEvents;
   private seenMessageIds: Set<string> = new Set();
-  private chatAction: MessageAction<string> | null = null;
-  private presenceAction: MessageAction<string> | null = null;
-  private typingAction: MessageAction<string> | null = null;
+  private selfPeerId: string;
   private isDestroyed = false;
+  private baseTopic: string;
 
   constructor(roomId: string, events: P2PEvents) {
     this.roomId = roomId;
     this.events = events;
+    this.selfPeerId = generateId();
+    this.baseTopic = `ghostchat_v2/${this.roomId}`;
     this.init();
   }
 
   public getSelfPeerId(): string {
-    return selfId;
+    return this.selfPeerId;
   }
 
   private init() {
     this.events.onStatusChange('connecting');
 
-    // Setup local cross-tab BroadcastChannel for 0ms same-device sync
+    // 1. Setup local cross-tab BroadcastChannel for 0ms same-device sync
     try {
       if (typeof BroadcastChannel !== 'undefined') {
         this.broadcastChannel = new BroadcastChannel(`simple_chat_${this.roomId}`);
@@ -58,7 +50,7 @@ export class P2PNetwork {
           if (payload.kind === 'message') {
             this.handleIncomingChatMessage(payload.data);
           } else if (payload.kind === 'presence') {
-            this.events.onPeerProfile(payload.data);
+            this.handleIncomingPresence(payload.data);
           } else if (payload.kind === 'typing') {
             this.events.onTyping(payload.data);
           }
@@ -68,64 +60,70 @@ export class P2PNetwork {
       console.warn('BroadcastChannel not available:', e);
     }
 
-    // Setup WebRTC Mesh using vetted Port 443 relays that work through corporate firewalls
+    // 2. Setup Direct Port 443 WebSocket Pub-Sub (No UDP/WebRTC, Works on Office/Corporate Networks)
     try {
-      this.room = joinRoom(
-        {
-          appId: APP_ID,
-          relayConfig: {
-            urls: RELIABLE_443_RELAYS,
-            warnOnRelayFailure: false,
-          },
-        },
-        this.roomId
-      );
+      const clientId = `peer_${this.selfPeerId}_${Math.random().toString(36).substring(2, 7)}`;
+      const willPayload = JSON.stringify({
+        type: 'leave',
+        peerId: this.selfPeerId,
+      });
 
-      this.chatAction = this.room.makeAction<string>('chat', {
-        onMessage: (rawString) => {
-          try {
-            const data: ChatMessage = JSON.parse(rawString);
-            this.handleIncomingChatMessage(data);
-          } catch (e) {
-            console.error('Failed to parse chat message payload:', e);
-          }
+      this.client = mqtt.connect(MQTT_BROKER_URL, {
+        clientId,
+        clean: true,
+        connectTimeout: 8000,
+        reconnectPeriod: 2500,
+        will: {
+          topic: `${this.baseTopic}/presence`,
+          payload: Buffer.from(willPayload),
+          qos: 0,
+          retain: false,
         },
       });
 
-      this.presenceAction = this.room.makeAction<string>('presence', {
-        onMessage: (rawString) => {
-          try {
-            const data: PeerProfile = JSON.parse(rawString);
-            this.events.onPeerProfile(data);
-          } catch (e) {
-            console.error('Failed to parse presence payload:', e);
-          }
-        },
-      });
-
-      this.typingAction = this.room.makeAction<string>('typing', {
-        onMessage: (rawString) => {
-          try {
-            const data: { peerId: string; name: string; isTyping: boolean } = JSON.parse(rawString);
-            this.events.onTyping(data);
-          } catch (e) {
-            console.error('Failed to parse typing payload:', e);
-          }
-        },
-      });
-
-      this.room.onPeerJoin = (peerId: string) => {
-        this.events.onPeerJoin(peerId);
+      this.client.on('connect', () => {
+        if (this.isDestroyed || !this.client) return;
         this.events.onStatusChange('connected');
-      };
 
-      this.room.onPeerLeave = (peerId: string) => {
-        this.events.onPeerLeave(peerId);
-      };
+        // Subscribe to all topics in this room
+        this.client.subscribe(`${this.baseTopic}/#`, { qos: 0 }, (err) => {
+          if (err) {
+            console.warn('Subscription error:', err);
+          }
+        });
+      });
 
-      this.events.onStatusChange('connected');
+      this.client.on('message', (topic: string, messageBuffer: Buffer) => {
+        if (this.isDestroyed) return;
+        try {
+          const raw = messageBuffer.toString('utf-8');
+          const payload = JSON.parse(raw);
+
+          if (topic.endsWith('/messages')) {
+            this.handleIncomingChatMessage(payload);
+          } else if (topic.endsWith('/presence')) {
+            this.handleIncomingPresence(payload);
+          } else if (topic.endsWith('/typing')) {
+            if (payload.peerId !== this.selfPeerId) {
+              this.events.onTyping(payload);
+            }
+          }
+        } catch (err) {
+          console.warn('Failed to parse incoming MQTT payload:', err);
+        }
+      });
+
+      this.client.on('error', (err) => {
+        console.warn('MQTT connection warning:', err);
+      });
+
+      this.client.on('offline', () => {
+        if (!this.isDestroyed) {
+          this.events.onStatusChange('connecting');
+        }
+      });
     } catch (err) {
-      console.error('Failed to initialize WebRTC room:', err);
+      console.error('Failed to initialize MQTT connection:', err);
       this.events.onStatusChange('disconnected');
     }
   }
@@ -136,6 +134,27 @@ export class P2PNetwork {
 
     this.markSeen(message.id);
     this.events.onMessage(message);
+  }
+
+  private handleIncomingPresence(data: { type: 'join' | 'respond' | 'leave'; profile?: PeerProfile; peerId?: string }) {
+    if (!data) return;
+
+    if (data.type === 'leave' && data.peerId) {
+      if (data.peerId !== this.selfPeerId) {
+        this.events.onPeerLeave(data.peerId);
+      }
+      return;
+    }
+
+    if (data.profile && data.profile.peerId !== this.selfPeerId) {
+      this.events.onPeerProfile(data.profile);
+      this.events.onPeerJoin(data.profile.peerId);
+
+      // If someone just announced they joined, announce our presence back so they discover us
+      if (data.type === 'join') {
+        // useBroadcastPresence will be triggered by useChat
+      }
+    }
   }
 
   private markSeen(id: string) {
@@ -150,7 +169,7 @@ export class P2PNetwork {
     if (this.isDestroyed) return;
     this.markSeen(message.id);
 
-    // Broadcast across same-browser tabs
+    // Cross-tab broadcast
     if (this.broadcastChannel) {
       try {
         this.broadcastChannel.postMessage({ kind: 'message', data: message });
@@ -159,35 +178,39 @@ export class P2PNetwork {
       }
     }
 
-    // Broadcast across WebRTC mesh
-    if (this.chatAction) {
-      this.chatAction.send(JSON.stringify(message)).catch((err) => {
-        console.warn('WebRTC broadcast error:', err);
-      });
+    // Direct Port 443 WebSocket publish
+    if (this.client && this.client.connected) {
+      this.client.publish(`${this.baseTopic}/messages`, JSON.stringify(message), { qos: 0 });
     }
   }
 
   public broadcastPresence(profile: PeerProfile) {
     if (this.isDestroyed) return;
 
+    const payload = {
+      type: 'join',
+      profile: {
+        ...profile,
+        peerId: this.selfPeerId,
+      },
+    };
+
     if (this.broadcastChannel) {
       try {
-        this.broadcastChannel.postMessage({ kind: 'presence', data: profile });
+        this.broadcastChannel.postMessage({ kind: 'presence', data: payload });
       } catch (err) {
         console.warn('BroadcastChannel presence error:', err);
       }
     }
 
-    if (this.presenceAction) {
-      this.presenceAction.send(JSON.stringify(profile)).catch((err) => {
-        console.warn('WebRTC presence error:', err);
-      });
+    if (this.client && this.client.connected) {
+      this.client.publish(`${this.baseTopic}/presence`, JSON.stringify(payload), { qos: 0 });
     }
   }
 
   public broadcastTyping(isTyping: boolean, name: string) {
     if (this.isDestroyed) return;
-    const data = { peerId: this.getSelfPeerId(), name, isTyping };
+    const data = { peerId: this.selfPeerId, name, isTyping };
 
     if (this.broadcastChannel) {
       try {
@@ -197,20 +220,32 @@ export class P2PNetwork {
       }
     }
 
-    if (this.typingAction) {
-      this.typingAction.send(JSON.stringify(data)).catch(() => {});
+    if (this.client && this.client.connected) {
+      this.client.publish(`${this.baseTopic}/typing`, JSON.stringify(data), { qos: 0 });
     }
   }
 
   public destroy() {
     this.isDestroyed = true;
+
+    // Send leave notification
+    if (this.client && this.client.connected) {
+      try {
+        const leaveMsg = JSON.stringify({ type: 'leave', peerId: this.selfPeerId });
+        this.client.publish(`${this.baseTopic}/presence`, leaveMsg, { qos: 0 });
+      } catch {
+        // ignore
+      }
+    }
+
     if (this.broadcastChannel) {
       this.broadcastChannel.close();
       this.broadcastChannel = null;
     }
-    if (this.room) {
-      this.room.leave().catch(() => {});
-      this.room = null;
+
+    if (this.client) {
+      this.client.end(true);
+      this.client = null;
     }
   }
 }
