@@ -1,4 +1,5 @@
 import mqtt, { MqttClient } from 'mqtt';
+import { Buffer } from 'buffer';
 import { ChatMessage, PeerProfile } from '../types/chat';
 import { generateId } from '../utils/identity';
 
@@ -93,10 +94,12 @@ export class P2PNetwork {
         });
       });
 
-      this.client.on('message', (topic: string, messageBuffer: Buffer) => {
+      this.client.on('message', (topic: string, messageBuffer: unknown) => {
         if (this.isDestroyed) return;
         try {
-          const raw = messageBuffer.toString('utf-8');
+          const raw = typeof messageBuffer === 'string'
+            ? messageBuffer
+            : new TextDecoder().decode(messageBuffer as ArrayBufferView);
           const payload = JSON.parse(raw);
 
           if (topic.endsWith('/messages')) {
